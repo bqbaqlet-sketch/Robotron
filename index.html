@@ -1,0 +1,2160 @@
+<!DOCTYPE html>
+<html lang="kk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>ROBOTRON 8-BIT | Многопользовательская игра</title>
+<style>
+  :root {
+    --bg: #0a0a0f;
+    --panel: #111118;
+    --border: #1e3a2f;
+    --accent: #00ff88;
+    --accent2: #00c4ff;
+    --rust: #8b4513;
+    --warn: #ff6600;
+    --danger: #ff2244;
+    --text: #c8ffd4;
+    --dim: #4a7a5a;
+    --font: 'Courier New', monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    min-height: 100vh;
+    overflow-x: hidden;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  /* Scanline overlay */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.08) 2px, rgba(0,0,0,0.08) 4px);
+    pointer-events: none; z-index: 9999;
+  }
+  header {
+    width: 100%; max-width: 900px;
+    text-align: center;
+    padding: 18px 0 8px;
+    border-bottom: 1px solid var(--border);
+  }
+  header h1 {
+    font-size: clamp(1.4rem,4vw,2.2rem);
+    letter-spacing: 6px;
+    color: var(--accent);
+    text-shadow: 0 0 20px var(--accent), 0 0 40px var(--accent);
+    animation: glow 2s ease-in-out infinite alternate;
+  }
+  header p { color: var(--dim); font-size: 0.75rem; letter-spacing: 3px; margin-top: 4px; }
+  @keyframes glow {
+    from { text-shadow: 0 0 10px var(--accent); }
+    to   { text-shadow: 0 0 30px var(--accent), 0 0 60px var(--accent), 0 0 100px #00ff4466; }
+  }
+  /* SCREENS */
+  .screen {
+    display: none; flex-direction: column; align-items: center;
+    width: 100%; max-width: 900px;
+    padding: 20px 12px;
+    gap: 14px;
+  }
+  .screen.active { display: flex; }
+  /* Panel */
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 18px 22px;
+    width: 100%;
+    position: relative;
+  }
+  .panel::before {
+    content: attr(data-label);
+    position: absolute; top: -10px; left: 14px;
+    background: var(--panel);
+    padding: 0 6px;
+    font-size: 0.65rem; letter-spacing: 3px;
+    color: var(--accent); border: 1px solid var(--border);
+  }
+  /* Inputs */
+  input[type=text] {
+    background: #080810; border: 1px solid var(--dim);
+    color: var(--accent); font-family: var(--font);
+    padding: 10px 14px; font-size: 1rem;
+    width: 100%; border-radius: 2px;
+    letter-spacing: 2px;
+    transition: border-color 0.2s, box-shadow 0.2s;
+  }
+  input[type=text]:focus {
+    outline: none; border-color: var(--accent);
+    box-shadow: 0 0 12px var(--accent)44;
+  }
+  input[type=text]::placeholder { color: var(--dim); }
+  /* Buttons */
+  .btn {
+    background: transparent; border: 1px solid var(--accent);
+    color: var(--accent); font-family: var(--font);
+    padding: 11px 24px; font-size: 0.9rem;
+    letter-spacing: 3px; cursor: pointer;
+    border-radius: 2px; transition: all 0.15s;
+    text-transform: uppercase;
+  }
+  .btn:hover, .btn:active {
+    background: var(--accent); color: var(--bg);
+    box-shadow: 0 0 20px var(--accent)88;
+  }
+  .btn.danger { border-color: var(--danger); color: var(--danger); }
+  .btn.danger:hover { background: var(--danger); color: #fff; box-shadow: 0 0 20px var(--danger)88; }
+  .btn.warn { border-color: var(--warn); color: var(--warn); }
+  .btn.warn:hover { background: var(--warn); color: #fff; }
+  .btn:disabled { opacity: 0.3; cursor: not-allowed; }
+  .btn-row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+  /* Status */
+  #status-bar {
+    width: 100%; max-width: 900px;
+    text-align: center; font-size: 0.68rem;
+    color: var(--dim); padding: 4px 0;
+    letter-spacing: 1px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  #mqtt-status { display: inline-block; }
+  #mqtt-status.ok { color: var(--accent); }
+  #mqtt-status.err { color: var(--danger); }
+  /* Canvas */
+  canvas { display: block; image-rendering: pixelated; }
+  #quiz-canvas {
+    border: 1px solid var(--border);
+    width: 100%; max-width: 340px;
+    height: auto; aspect-ratio: 340/260;
+    background: #050510;
+  }
+  /* Questions */
+  .question-card {
+    background: #080810; border: 1px solid var(--border);
+    border-radius: 2px; padding: 14px;
+    width: 100%;
+  }
+  .question-card .q-text {
+    font-size: 0.9rem; color: var(--text);
+    margin-bottom: 12px; line-height: 1.5;
+    letter-spacing: 0.5px;
+  }
+  .answers { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .ans-btn {
+    background: #0d0d18; border: 1px solid #223;
+    color: #99b; font-family: var(--font);
+    padding: 9px 12px; font-size: 0.8rem;
+    cursor: pointer; border-radius: 2px;
+    transition: all 0.15s; text-align: left;
+    letter-spacing: 0.5px;
+  }
+  .ans-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .ans-btn.correct { background: #003322; border-color: var(--accent); color: var(--accent); }
+  .ans-btn.wrong { background: #220011; border-color: var(--danger); color: var(--danger); }
+  /* Level bar */
+  .level-bar {
+    display: flex; align-items: center; gap: 10px;
+    width: 100%;
+  }
+  .level-bar span { font-size: 0.75rem; color: var(--dim); min-width: 60px; letter-spacing: 2px; }
+  .level-track {
+    flex: 1; height: 8px; background: #111;
+    border: 1px solid var(--dim); border-radius: 1px; overflow: hidden;
+  }
+  .level-fill { height: 100%; background: var(--accent); transition: width 0.4s; }
+  /* Player list (host) */
+  .player-item {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 12px; background: #0a0a15;
+    border: 1px solid #1a2a1a; border-radius: 2px; margin-bottom: 6px;
+    gap: 10px;
+  }
+  .player-item .pname { color: var(--accent); font-size: 0.85rem; letter-spacing: 2px; }
+  .player-item .plvl { color: var(--warn); font-size: 0.75rem; }
+  .player-item input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; }
+  .btn-kick {
+    background: transparent; border: 1px solid var(--danger); color: var(--danger);
+    font-family: var(--font); padding: 4px 10px; font-size: 0.7rem;
+    letter-spacing: 2px; cursor: pointer; border-radius: 2px;
+    transition: all 0.15s; text-transform: uppercase; margin-left: auto;
+  }
+  .btn-kick:hover { background: var(--danger); color: #fff; box-shadow: 0 0 12px var(--danger)88; }
+  /* Fight screen */
+  #fight-canvas {
+    border: 1px solid var(--border);
+    width: 100%; max-width: 900px;
+    touch-action: none;
+    background: #050510;
+  }
+  /* Mobile controls — gamepad layout */
+  #mobile-controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    max-width: 900px;
+    padding: 10px 18px 14px;
+    gap: 0;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  /* D-pad wrapper */
+  .dpad {
+    display: grid;
+    grid-template-columns: 58px 58px;
+    grid-template-rows: 58px;
+    gap: 8px;
+    align-items: center;
+  }
+  /* Attack button wrapper */
+  .attack-wrap {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  /* Arrow keys */
+  .ctrl-btn {
+    width: 58px; height: 58px;
+    background: linear-gradient(145deg, #0f2010, #060e06);
+    border: 2px solid var(--accent);
+    color: var(--accent);
+    font-family: var(--font);
+    font-size: 1.5rem;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer;
+    border-radius: 10px;
+    transition: background 0.08s, box-shadow 0.08s, transform 0.08s;
+    box-shadow: 0 4px 0 #003322, 0 0 10px #00ff4422;
+    -webkit-user-select: none; user-select: none;
+    touch-action: none;
+    position: relative;
+    overflow: hidden;
+  }
+  .ctrl-btn::after {
+    content: '';
+    position: absolute; inset: 0;
+    background: radial-gradient(circle at center, rgba(0,255,136,0.08), transparent 70%);
+    pointer-events: none;
+  }
+  .ctrl-btn:active, .ctrl-btn.pressed {
+    background: linear-gradient(145deg, #003322, #001a10);
+    box-shadow: 0 1px 0 #003322, 0 0 20px #00ff4466;
+    transform: translateY(3px);
+    color: #fff;
+    border-color: #00ffaa;
+  }
+  /* Attack button — big round */
+  .ctrl-btn.attack {
+    width: 80px; height: 80px;
+    border-radius: 50%;
+    border-color: var(--danger);
+    color: var(--danger);
+    font-size: 1.8rem;
+    box-shadow: 0 5px 0 #5a0011, 0 0 18px #ff224433;
+    background: linear-gradient(145deg, #1a0008, #0a0004);
+    flex-direction: column;
+    gap: 2px;
+  }
+  .ctrl-btn.attack span.lbl {
+    font-size: 0.55rem;
+    letter-spacing: 2px;
+    color: #ff6688;
+    font-weight: bold;
+  }
+  .ctrl-btn.attack:active, .ctrl-btn.attack.pressed {
+    background: linear-gradient(145deg, #3a0012, #1a0008);
+    box-shadow: 0 1px 0 #5a0011, 0 0 30px #ff224488;
+    transform: translateY(4px);
+    border-color: #ff4466;
+    color: #fff;
+  }
+  /* Shoot button */
+  .ctrl-btn.shoot {
+    width: 72px; height: 72px;
+    border-radius: 50%;
+    border-color: #00c4ff;
+    color: #00c4ff;
+    font-size: 1.5rem;
+    box-shadow: 0 5px 0 #003366, 0 0 18px #00c4ff33;
+    background: linear-gradient(145deg, #001a2a, #000d1a);
+    flex-direction: column;
+    gap: 2px;
+  }
+  .ctrl-btn.shoot span.lbl {
+    font-size: 0.5rem;
+    letter-spacing: 2px;
+    color: #55ddff;
+    font-weight: bold;
+  }
+  .ctrl-btn.shoot:active, .ctrl-btn.shoot.pressed {
+    background: linear-gradient(145deg, #003355, #001a2a);
+    box-shadow: 0 1px 0 #003366, 0 0 30px #00c4ff88;
+    transform: translateY(4px);
+    border-color: #55eeff;
+    color: #fff;
+  }
+  .ctrl-btn.shoot:disabled {
+    opacity: 0.25;
+    cursor: not-allowed;
+    filter: grayscale(0.5);
+  }
+  /* Shoot unlock badge */
+  #shoot-unlock-badge {
+    display: none;
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    background: #001122ee;
+    border: 2px solid #00c4ff;
+    color: #00c4ff;
+    font-family: var(--font);
+    font-size: 1rem;
+    letter-spacing: 3px;
+    padding: 20px 36px;
+    text-align: center;
+    z-index: 500;
+    box-shadow: 0 0 40px #00c4ff66;
+    pointer-events: none;
+  }
+  /* Hint text */
+  .ctrl-hint {
+    color: var(--dim); font-size: 0.6rem;
+    letter-spacing: 2px; text-align: center;
+    padding-bottom: 4px;
+  }
+  /* Code display */
+  .code-display {
+    font-size: 2rem; letter-spacing: 8px;
+    color: var(--accent2); text-align: center;
+    text-shadow: 0 0 20px var(--accent2);
+    padding: 10px; font-weight: bold;
+  }
+  /* Waiting */
+  .waiting { color: var(--dim); text-align: center; font-size: 0.8rem; letter-spacing: 3px; animation: blink 1.2s step-end infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  label { font-size: 0.75rem; color: var(--dim); letter-spacing: 2px; margin-bottom: 4px; display: block; }
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--dim); border-radius: 3px; }
+  #player-list-container { max-height: 220px; overflow-y: auto; width: 100%; }
+  /* Result overlay */
+  #fight-result {
+    display: none;
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.85);
+    z-index: 100;
+    align-items: center; justify-content: center;
+    flex-direction: column; gap: 20px;
+  }
+  #fight-result.show { display: flex; }
+  #fight-result h2 { font-size: 2rem; letter-spacing: 6px; text-align: center; }
+  #fight-result h2.win { color: var(--accent); text-shadow: 0 0 30px var(--accent); }
+  #fight-result h2.lose { color: var(--danger); text-shadow: 0 0 30px var(--danger); }
+  @media(max-width:500px) {
+    .answers { grid-template-columns: 1fr; }
+    header h1 { font-size: 1.1rem; }
+  }
+  /* Game Over screen (loser) */
+  #screen-gameover {
+    position: fixed; inset: 0;
+    background: #000;
+    z-index: 200;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 30px;
+  }
+  #screen-gameover.active { display: flex; }
+  #gameover-title {
+    font-size: clamp(2.5rem, 8vw, 5rem);
+    letter-spacing: 8px;
+    color: var(--danger);
+    text-shadow: 0 0 40px var(--danger), 0 0 80px #ff000088;
+    animation: gameover-pulse 1.5s ease-in-out infinite alternate;
+    text-align: center;
+  }
+  @keyframes gameover-pulse {
+    from { text-shadow: 0 0 20px var(--danger); opacity: 0.85; }
+    to   { text-shadow: 0 0 60px var(--danger), 0 0 120px #ff000066; opacity: 1; }
+  }
+  #gameover-sub {
+    color: #4a7a5a;
+    font-size: 0.85rem;
+    letter-spacing: 4px;
+    text-align: center;
+  }
+  /* Spectator bar (host watching fight) */
+  #spectator-bar {
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    padding: 12px 18px;
+    background: linear-gradient(90deg, #050510, #0a0a1a, #050510);
+    border-top: 1px solid var(--accent2);
+    border-bottom: 1px solid var(--accent2);
+  }
+  .spec-eye {
+    font-size: 0.7rem; letter-spacing: 4px;
+    color: var(--accent2);
+    animation: glow-blue 1.8s ease-in-out infinite alternate;
+  }
+  @keyframes glow-blue {
+    from { text-shadow: 0 0 6px var(--accent2); }
+    to   { text-shadow: 0 0 20px var(--accent2), 0 0 40px #00c4ff44; }
+  }
+  .spec-vs { display: flex; align-items: center; gap: 18px; }
+  .spec-name { font-size: 1.05rem; font-weight: bold; letter-spacing: 3px; }
+  .spec-name.p1 { color: var(--accent); text-shadow: 0 0 10px var(--accent); }
+  .spec-name.p2 { color: var(--accent2); text-shadow: 0 0 10px var(--accent2); }
+  .spec-sep {
+    font-size: 1.3rem; color: var(--warn);
+    text-shadow: 0 0 12px var(--warn);
+    animation: pulse-sep 0.8s ease-in-out infinite alternate;
+  }
+  @keyframes pulse-sep {
+    from { transform: scale(1); }
+    to   { transform: scale(1.3); }
+  }
+  .spec-hint { font-size: 0.6rem; letter-spacing: 2px; color: var(--dim); }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>⚡ ROBOTRON 8-BIT ⚡</h1>
+  <p>ИНФОРМАТИКА · КӘСІБи · ФАЙТИНГ · MQTT</p>
+</header>
+<div id="status-bar">MQTT: <span id="mqtt-status">БАЙЛАНЫС...</span></div>
+
+<!-- ===== LOBBY SCREEN ===== -->
+<div class="screen active" id="screen-lobby">
+  <div class="panel" data-label="РӨЛДІ ТАҢДАҢЫЗ">
+    <div class="btn-row">
+      <button class="btn" id="btn-host">🎮 ХОСТ БОЛУ</button>
+      <button class="btn warn" id="btn-player">🤖 ОЙЫНШЫ</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== HOST SCREEN ===== -->
+<div class="screen" id="screen-host">
+  <div class="panel" data-label="ХОС ПАНЕЛІ">
+    <label>БӨЛМЕ КОДЫ:</label>
+    <div class="code-display" id="room-code-display">----</div>
+    <p style="color:var(--dim);font-size:0.7rem;text-align:center;letter-spacing:2px;margin-top:6px">Осы кодты ойыншыларға беріңіз</p>
+  </div>
+  <div class="panel" data-label="ОЙЫНШЫЛАР ТІЗІМІ">
+    <div id="player-list-container">
+      <div id="player-list-empty" class="waiting">ОЙЫНШЫ КҮТІЛУДЕ...</div>
+      <div id="player-list"></div>
+    </div>
+    <div style="margin-top:14px">
+      <p style="font-size:0.7rem;color:var(--dim);letter-spacing:2px;margin-bottom:8px">Екі ойыншыны таңдаңыз (checkbox) және шайқасты бастаңыз:</p>
+      <button class="btn danger" id="btn-start-fight" disabled>⚔️ ШАЙҚАСТЫ БАСТАУ</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== JOIN SCREEN ===== -->
+<div class="screen" id="screen-join">
+  <div class="panel" data-label="БӨЛМЕГЕ ҚОСЫЛУ">
+    <label>АТЫҢЫЗ:</label>
+    <input type="text" id="input-name" placeholder="ROBOTRON_001" maxlength="12">
+    <div style="height:10px"></div>
+    <label>БӨЛМЕ КОДЫ:</label>
+    <input type="text" id="input-room" placeholder="XXXX" maxlength="6" style="text-transform:uppercase;letter-spacing:6px">
+    <div style="height:14px"></div>
+    <button class="btn" id="btn-join">ҚОСЫЛУ →</button>
+  </div>
+</div>
+
+<!-- ===== QUIZ SCREEN ===== -->
+<div class="screen" id="screen-quiz">
+  <div class="panel" data-label="РОБОТТЫҢ ЭВОЛЮЦИЯСЫ">
+    <canvas id="quiz-canvas" width="340" height="260"></canvas>
+    <div style="height:10px"></div>
+    <div class="level-bar">
+      <span id="lvl-text">ДЕҢГЕЙ 1</span>
+      <div class="level-track"><div class="level-fill" id="lvl-fill" style="width:0%"></div></div>
+      <span id="score-text">0/5</span>
+    </div>
+  </div>
+  <div class="panel" data-label="ВИКТОРИНА · 3D МОДЕЛЬДЕУ">
+    <div id="quiz-container">
+      <div class="question-card" id="question-card">
+        <div class="q-text" id="q-text">Жүктелуде...</div>
+        <div class="answers" id="q-answers"></div>
+      </div>
+      <div id="quiz-waiting" class="waiting" style="display:none;padding:20px">ОЙЫН КҮТІЛУДЕ...</div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== FIGHT SCREEN ===== -->
+<div class="screen" id="screen-fight">
+  <canvas id="fight-canvas" width="900" height="480"></canvas>
+
+  <!-- SPECTATOR BAR (host only) -->
+  <div id="spectator-bar" style="display:none">
+    <div class="spec-eye">👁 БАҚЫЛАУШЫ РЕЖИМІ</div>
+    <div class="spec-vs">
+      <span class="spec-name p1" id="spec-p1-name">—</span>
+      <span class="spec-sep">⚔</span>
+      <span class="spec-name p2" id="spec-p2-name">—</span>
+    </div>
+    <div class="spec-hint">Ойыншылардың соғысын бақылаңыз</div>
+    <button class="btn" id="btn-spectator-back" style="margin-top:6px;font-size:0.75rem;padding:7px 18px;letter-spacing:2px">← НАЗАД</button>
+  </div>
+
+  <!-- GAMEPAD CONTROLS (players only) -->
+  <div id="mobile-controls">
+    <!-- Left: D-pad arrows -->
+    <div class="dpad">
+      <button class="ctrl-btn" id="ctrl-left" aria-label="Солға">◀</button>
+      <button class="ctrl-btn" id="ctrl-right" aria-label="Оңға">▶</button>
+    </div>
+
+    <!-- Center: hint -->
+    <div style="text-align:center;flex:1">
+      <div style="color:var(--dim);font-size:0.58rem;letter-spacing:2px;line-height:1.8">
+        ← → ЖЫЛЖУ<br>⚡ УДАР · ⚡ АТУ [F]
+      </div>
+    </div>
+
+    <!-- Right: Attack + Shoot buttons -->
+    <div class="attack-wrap" style="flex-direction:column;gap:10px;align-items:center">
+      <button class="ctrl-btn attack" id="ctrl-attack" aria-label="Удар">
+        ⚡<span class="lbl">УДАР</span>
+      </button>
+      <button class="ctrl-btn shoot" id="ctrl-shoot" aria-label="Ату" disabled>
+        ⚡<span class="lbl">АТУ</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Shoot unlock badge -->
+  <div id="shoot-unlock-badge">⚡ АТУ АШЫЛДЫ!<br><span style="font-size:0.65rem;color:#55ddff;letter-spacing:2px">3 ДҰРЫС ЖАУАП</span></div>
+
+  <p class="ctrl-hint">КЛАВИАТУРА: ← → ЖЫЛЖУ · БОШЛЫҚ УДАР · [F] АТУ (3+ ДҰРЫС ЖАУАП ҚАЖЕТ)</p>
+</div>
+
+<!-- ===== GAME OVER (loser) ===== -->
+<div id="screen-gameover">
+  <div id="gameover-title">💀 ЖЕҢІЛДІҢІЗ</div>
+  <div id="gameover-sub">СОҒЫС АЯҚТАЛДЫ · GAME OVER</div>
+  <div id="gameover-countdown" style="font-size:0.85rem;letter-spacing:3px;color:var(--dim)"></div>
+  <button class="btn danger" id="btn-gameover-lobby">← ЛОББИГЕ ОРАЛУ</button>
+</div>
+
+<!-- ===== KICKED SCREEN ===== -->
+<div id="screen-kicked" style="display:none;position:fixed;inset:0;background:#000;z-index:300;flex-direction:column;align-items:center;justify-content:center;gap:24px">
+  <div style="font-size:clamp(2rem,7vw,4rem);letter-spacing:6px;color:var(--danger);text-shadow:0 0 40px var(--danger);text-align:center">🚫 КИК</div>
+  <div style="color:#4a7a5a;font-size:0.85rem;letter-spacing:4px;text-align:center">ХОСТ СІЗ БӨЛМЕден ШЫҒАРДЫ</div>
+  <button class="btn danger" onclick="location.reload()">← БАСТАЛУҒА ОРАЛУ</button>
+</div>
+
+<!-- ===== FIGHT RESULT ===== -->
+<div id="fight-result">
+  <h2 id="fight-result-text"></h2>
+  <div id="fight-result-countdown" style="font-size:0.8rem;letter-spacing:3px;color:#4a7a5a;margin-bottom:8px"></div>
+  <button class="btn" id="btn-back-lobby">← ЛОББИГЕ ОРАЛУ</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mqtt/4.3.7/mqtt.min.js"></script>
+<script>
+// ============================================================
+// ГЛОБАЛЬНОЕ СОСТОЯНИЕ
+// ============================================================
+const STATE = {
+  role: null,       // 'host' | 'player'
+  playerName: '',
+  roomCode: '',
+  myId: Math.random().toString(36).substr(2,8),
+  level: 1,
+  score: 0,
+  questionIdx: 0,
+  quizDone: false,
+  fighterId: null,  // my fighter slot: 'p1' | 'p2' (if fighting)
+  canShoot: false,
+  shootJustUnlocked: false,
+};
+
+// MQTT
+let client = null;
+
+// Topics (set after room code known)
+function topic(t) { return `robotron/${STATE.roomCode}/${t}`; }
+
+// ============================================================
+// QUESTIONS (Казахский язык, информатика - 3D моделирование)
+// ============================================================
+// Cached DOM refs
+const _qText = document.getElementById('q-text');
+const _qAnswers = document.getElementById('q-answers');
+const _questionCard = document.getElementById('question-card');
+const _quizWaiting = document.getElementById('quiz-waiting');
+const _mqttStatus = document.getElementById('mqtt-status');
+
+const QUESTIONS = [
+  {
+  q: 'HTML аббревиатурасы нені білдіреді?',
+  opts: [
+    'Hyper Text Markup Language',
+    'High Transfer Machine Language',
+    'Home Tool Markup Language',
+    'Hyperlinks and Text Management Language'
+  ],
+  a: 0
+},
+{
+  q: 'HTML қандай тіл түріне жатады?',
+  opts: [
+    'Бағдарламалау тілі',
+    'Белгілеу тілі',
+    'Деректер базасы тілі',
+    'Графикалық редактор'
+  ],
+  a: 1
+},
+{
+  q: 'HTML құжаты қандай тегпен басталады?',
+  opts: [
+    '<body>',
+    '<head>',
+    '<html>',
+    '<title>'
+  ],
+  a: 2
+},
+{
+  q: 'HTML-де абзац жасау үшін қандай тег қолданылады?',
+  opts: [
+    '<p>',
+    '<h1>',
+    '<br>',
+    '<div>'
+  ],
+  a: 0
+},
+{
+  q: 'HTML-де сілтеме (гиперсілтеме) жасау үшін қандай тег қолданылады?',
+  opts: [
+    '<link>',
+    '<a>',
+    '<href>',
+    '<url>'
+  ],
+  a: 1
+}
+];
+
+// ============================================================
+// MQTT SETUP — множество брокеров с fallback
+// ============================================================
+const BROKERS = [
+  'wss://broker.emqx.io:8084/mqtt',
+  'wss://test.mosquitto.org:8081/mqtt',
+  'wss://broker.hivemq.com:8884/mqtt',
+];
+let brokerIndex = 0;
+
+function connectMQTT(onConnected) {
+  _mqttStatus.textContent = 'БАЙЛАНЫС...';
+  _mqttStatus.className = '';
+
+  if (client) {
+    try { client.end(true); } catch(e) {}
+    client = null;
+  }
+
+  const broker = BROKERS[brokerIndex % BROKERS.length];
+  console.log('[MQTT] Connecting to:', broker);
+
+  client = mqtt.connect(broker, {
+    clientId: 'robotron_' + STATE.myId + '_' + Math.random().toString(16).substr(2,4),
+    clean: true,
+    connectTimeout: 8000,
+    reconnectPeriod: 0,        // отключаем авто-реконнект, делаем вручную
+    keepalive: 30,
+    protocolVersion: 4,
+  });
+
+  let connected = false;
+
+  // Таймаут — если за 9 сек не подключились, пробуем следующий брокер
+  const timeout = setTimeout(() => {
+    if (!connected) {
+      console.warn('[MQTT] Timeout on', broker, '— trying next broker');
+      brokerIndex++;
+      _mqttStatus.textContent = `RETRY ${brokerIndex+1}...`;
+      try { client.end(true); } catch(e) {}
+      connectMQTT(onConnected);
+    }
+  }, 9000);
+
+  client.on('connect', () => {
+    connected = true;
+    clearTimeout(timeout);
+    console.log('[MQTT] Connected to', broker);
+    _mqttStatus.textContent = 'ҚОСЫЛДЫ ✓ ' + broker.split('//')[1].split(':')[0];
+    _mqttStatus.className = 'ok';
+    if (onConnected) onConnected();
+  });
+
+  client.on('error', err => {
+    clearTimeout(timeout);
+    console.error('[MQTT] Error:', err.message || err);
+    if (!connected) {
+      brokerIndex++;
+      _mqttStatus.textContent = `ҚАТЕ → RETRY ${brokerIndex+1}...`;
+      _mqttStatus.className = 'err';
+      try { client.end(true); } catch(e) {}
+      setTimeout(() => connectMQTT(onConnected), 1000);
+    }
+  });
+
+  client.on('close', () => {
+    if (connected) {
+      _mqttStatus.textContent = 'ҮЗІЛДІ';
+      _mqttStatus.className = 'err';
+      connected = false;
+    }
+  });
+
+  client.on('offline', () => {
+    _mqttStatus.textContent = 'ОФЛАЙН';
+    _mqttStatus.className = 'err';
+  });
+
+  client.on('message', (t, payload) => {
+    try { handleMessage(t, JSON.parse(payload.toString())); }
+    catch(e) { console.warn('[MQTT] Parse error', e); }
+  });
+}
+
+function pub(subTopic, data) {
+  if (!client || !client.connected) return;
+  try {
+    client.publish(topic(subTopic), JSON.stringify(data), { qos: 0, retain: false });
+  } catch(e) { console.warn('[MQTT] pub error', e); }
+}
+
+function sub(subTopic) {
+  if (!client || !client.connected) return;
+  try {
+    client.subscribe(topic(subTopic), { qos: 0 }, (err) => {
+      if (err) console.warn('[MQTT] sub error', subTopic, err);
+    });
+  } catch(e) { console.warn('[MQTT] sub exception', e); }
+}
+
+// ============================================================
+// MESSAGE HANDLER
+// ============================================================
+// Host data
+const hostPlayers = {}; // id -> { name, level, id }
+let hostSelectedIds = [];
+
+// Fighter data (for fight phase)
+const fighters = {
+  p1: null, // { id, name, level, x, y, hp, facing, action, dead }
+  p2: null,
+};
+let myFighterSlot = null;
+let fightActive = false;
+let fightEnded = false;
+
+function handleMessage(t, data) {
+  const parts = t.split('/');
+  const sub = parts[2];
+
+  if (sub === 'join') {
+    // Player joining
+    if (STATE.role === 'host') {
+      hostPlayers[data.id] = { id: data.id, name: data.name, level: data.level || 1 };
+      renderPlayerList();
+      // Confirm join
+      pub('join_ack', { targetId: data.id, roomCode: STATE.roomCode });
+    }
+  }
+  else if (sub === 'join_ack') {
+    if (STATE.role === 'player' && data.targetId === STATE.myId) {
+      showScreen('screen-quiz');
+      startQuiz();
+    }
+  }
+  else if (sub === 'level_update') {
+    // Player reports level update
+    if (STATE.role === 'host' && hostPlayers[data.id]) {
+      hostPlayers[data.id].level = data.level;
+      renderPlayerList();
+    }
+  }
+  else if (sub === 'start_fight') {
+    // Host starts fight between two players
+    if (data.p1.id === STATE.myId) {
+      myFighterSlot = 'p1';
+      initFightAsPlayer(data);
+    } else if (data.p2.id === STATE.myId) {
+      myFighterSlot = 'p2';
+      initFightAsPlayer(data);
+    } else if (STATE.role === 'host') {
+      // Host наблюдает за боем
+      initFightAsSpectator(data);
+    }
+  }
+  else if (sub === 'fight_state') {
+    if (!fightActive) return;
+    const slot = data.slot;
+    if (fighters[slot]) {
+      // Обновляем позицию/анимацию только для чужого игрока (или хост-наблюдатель всё)
+      if (STATE.role === 'host' || data.id !== STATE.myId) {
+        fighters[slot].x       = data.x;
+        fighters[slot].y       = data.y;
+        fighters[slot].hp      = data.hp;
+        fighters[slot].facing  = data.facing;
+        fighters[slot].action  = data.action;
+        fighters[slot].dead    = data.dead;
+        if (data.sparks) spawnSparks(data.x, data.y - 60);
+      }
+    }
+  }
+  else if (sub === 'hit_event') {
+    // Атакующий сообщает: "я ударил тебя на X урона"
+    // Только получатель урона (targetId === моим id) обрабатывает это
+    if (!fightActive || fightEnded) return;
+
+    // Хост-наблюдатель: показываем искры на позиции цели
+    if (STATE.role === 'host') {
+      const targetSlot = fighters.p1 && fighters.p1.id === data.targetId ? 'p1' :
+                         fighters.p2 && fighters.p2.id === data.targetId ? 'p2' : null;
+      if (targetSlot && fighters[targetSlot]) {
+        spawnSparks(fighters[targetSlot].x, fighters[targetSlot].y - 60);
+      }
+      return;
+    }
+
+    if (data.targetId !== STATE.myId) return;
+
+    const mySlot = myFighterSlot;
+    if (!fighters[mySlot] || fighters[mySlot].dead) return;
+
+    const me = fighters[mySlot];
+    if (me.hitCooldown > 0) return; // иммунитет
+
+    me.hp = Math.max(0, me.hp - data.dmg);
+    me.hitCooldown = data.hitCooldown || 20;
+    spawnSparks(me.x, me.y - 60);
+
+    // Публикуем наш новый hp чтобы все видели
+    pub('fight_state', {
+      slot: mySlot,
+      id: STATE.myId,
+      x: me.x, y: me.y,
+      hp: me.hp,
+      facing: me.facing,
+      action: 'hit',
+      dead: me.hp <= 0,
+      sparks: true,
+    });
+
+    if (me.hp <= 0 && !fightEnded) {
+      me.dead = true;
+      fightEnded = true;
+      // Сообщаем всем что мы проиграли
+      pub('fight_end', {
+        winnerId: data.attackerId,
+        winnerName: data.attackerName,
+        loserId: STATE.myId,
+        loserName: STATE.playerName,
+      });
+      setTimeout(() => endFight(false, data.attackerName), 2500);
+    }
+  }
+  else if (sub === 'fight_end') {
+    if (STATE.role === 'host') {
+      endFightSpectator(data.winnerName, data.loserName);
+    } else if (data.loserId === STATE.myId) {
+      // Мы сами отправили это — уже обработано в hit_event
+    } else if (data.winnerId === STATE.myId) {
+      // Противник сообщил что мы победили
+      if (!fightEnded) {
+        fightEnded = true;
+        setTimeout(() => endFight(true, data.winnerName), 2500);
+      }
+    }
+  }
+  else if (sub === 'kick') {
+    if (STATE.role === 'player' && data.targetId === STATE.myId) {
+      // Show kick screen
+      document.getElementById('screen-kicked').style.display = 'flex';
+      if (client) client.end(true);
+    }
+  }
+}
+
+// ============================================================
+// SCREEN MANAGEMENT
+// ============================================================
+const ALL_SCREENS = document.querySelectorAll('.screen'); // cached once
+function showScreen(id) {
+  ALL_SCREENS.forEach(s => s.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+}
+
+// ============================================================
+// HOST LOGIC
+// ============================================================
+function initHost() {
+  STATE.role = 'host';
+  STATE.roomCode = Math.random().toString(36).substr(2,4).toUpperCase();
+  document.getElementById('room-code-display').textContent = STATE.roomCode;
+
+  connectMQTT(() => {
+    sub('join');
+    sub('level_update');
+    sub('fight_state');
+    showScreen('screen-host');
+  });
+
+  document.getElementById('btn-start-fight').addEventListener('click', startFight);
+}
+
+function renderPlayerList() {
+  const list = document.getElementById('player-list');
+  const empty = document.getElementById('player-list-empty');
+  const ids = Object.keys(hostPlayers);
+  if (ids.length === 0) { empty.style.display = ''; list.innerHTML = ''; return; }
+  empty.style.display = 'none';
+  list.innerHTML = '';
+  ids.forEach(id => {
+    const p = hostPlayers[id];
+    const item = document.createElement('div');
+    item.className = 'player-item';
+    item.innerHTML = `
+      <input type="checkbox" class="fight-select" data-id="${id}">
+      <span class="pname">${p.name}</span>
+      <span class="plvl">⚡ ДЕҢГЕЙ ${p.level}</span>
+      <button class="btn-kick" data-id="${id}" title="Ойыншыны шығару">КИК</button>
+    `;
+    item.querySelector('.btn-kick').addEventListener('click', () => kickPlayer(id));
+    list.appendChild(item);
+  });
+  // Update checkbox listeners
+  document.querySelectorAll('.fight-select').forEach(cb => {
+    cb.addEventListener('change', updateFightBtn);
+  });
+  updateFightBtn();
+}
+
+function updateFightBtn() {
+  const checked = document.querySelectorAll('.fight-select:checked');
+  const btn = document.getElementById('btn-start-fight');
+  btn.disabled = checked.length !== 2;
+  hostSelectedIds = Array.from(checked).map(c => c.dataset.id);
+}
+
+function kickPlayer(id) {
+  const p = hostPlayers[id];
+  if (!p) return;
+  if (!confirm(`"${p.name}" ойыншысын бөлмеден шығарасыз ба?`)) return;
+  pub('kick', { targetId: id });
+  delete hostPlayers[id];
+  hostSelectedIds = hostSelectedIds.filter(i => i !== id);
+  renderPlayerList();
+}
+
+function startFight() {
+  const [id1, id2] = hostSelectedIds;
+  const p1 = hostPlayers[id1];
+  const p2 = hostPlayers[id2];
+  if (!p1 || !p2) return;
+
+  const payload = {
+    p1: { id: p1.id, name: p1.name, level: p1.level },
+    p2: { id: p2.id, name: p2.name, level: p2.level },
+  };
+
+  pub('start_fight', payload);
+
+  // Host тоже подписывается и переходит на арену как наблюдатель
+  sub('fight_state');
+  sub('fight_end');
+  sub('hit_event');
+  initFightAsSpectator(payload);
+}
+
+// ============================================================
+// PLAYER JOIN
+// ============================================================
+document.getElementById('btn-join').addEventListener('click', () => {
+  const name = document.getElementById('input-name').value.trim().toUpperCase() || 'BOT_' + STATE.myId.substr(0,4).toUpperCase();
+  const room = document.getElementById('input-room').value.trim().toUpperCase();
+  if (!room) { alert('Бөлме кодын енгізіңіз!'); return; }
+
+  STATE.playerName = name;
+  STATE.roomCode = room;
+  STATE.role = 'player';
+
+  connectMQTT(() => {
+    sub('join_ack');
+    sub('start_fight');
+    sub('kick');
+    pub('join', { id: STATE.myId, name: STATE.playerName, level: STATE.level });
+  });
+  showScreen('screen-quiz');
+  _questionCard.style.display = '';
+  _quizWaiting.style.display = 'none';
+  startQuiz();
+});
+
+// ============================================================
+// QUIZ LOGIC
+// ============================================================
+const quizCanvas = document.getElementById('quiz-canvas');
+const qCtx = quizCanvas.getContext('2d');
+let quizAnswered = false;
+
+function startQuiz() {
+  STATE.questionIdx = 0;
+  STATE.score = 0;
+  STATE.level = 1;
+  renderQuizRobot();
+  showQuestion();
+}
+
+function showQuestion() {
+  if (STATE.questionIdx >= QUESTIONS.length) {
+    _questionCard.style.display = 'none';
+    _quizWaiting.style.display = '';
+    _quizWaiting.textContent = '✓ ВИКТОРИНА АЯҚТАЛДЫ · КҮТІҢІЗ...';
+    STATE.quizDone = true;
+    sub('start_fight');
+    return;
+  }
+  _questionCard.style.display = '';
+  _quizWaiting.style.display = 'none';
+  quizAnswered = false;
+
+  const q = QUESTIONS[STATE.questionIdx];
+  _qText.textContent = `${STATE.questionIdx+1}/5 — ${q.q}`;
+  _qAnswers.innerHTML = '';
+  q.opts.forEach((opt, i) => {
+    const btn = document.createElement('button');
+    btn.className = 'ans-btn';
+    btn.textContent = opt;
+    btn.onclick = () => answerQuestion(i, btn, _qAnswers, q.a);
+    _qAnswers.appendChild(btn);
+  });
+
+  updateLevelUI();
+  renderQuizRobot();
+}
+
+function answerQuestion(chosen, btn, answersDiv, correct) {
+  if (quizAnswered) return;
+  quizAnswered = true;
+
+  const btns = answersDiv.querySelectorAll('.ans-btn');
+  btns.forEach((b,i) => {
+    b.disabled = true;
+    if (i === correct) b.classList.add('correct');
+    else if (i === chosen) b.classList.add('wrong');
+  });
+
+  if (chosen === correct) {
+    STATE.score++;
+    STATE.level = Math.min(5, STATE.level + 1);
+    // Publish level update to host
+    pub('level_update', { id: STATE.myId, level: STATE.level });
+    // Unlock shoot ability at 3 correct answers
+    if (STATE.score === 3) {
+      STATE.canShoot = true;
+      // Show badge when fight starts — flag it
+      STATE.shootJustUnlocked = true;
+    }
+  }
+
+  STATE.questionIdx++;
+  updateLevelUI();
+  renderQuizRobot();
+
+  setTimeout(showQuestion, 1200);
+}
+
+// Cache DOM refs for level UI
+const _lvlText = document.getElementById('lvl-text');
+const _scoreText = document.getElementById('score-text');
+const _lvlFill = document.getElementById('lvl-fill');
+
+function updateLevelUI() {
+  _lvlText.textContent = `ДЕҢГЕЙ ${STATE.level}`;
+  _scoreText.textContent = `${STATE.score}/5`;
+  _lvlFill.style.width = (STATE.score / 5 * 100) + '%';
+}
+
+// ============================================================
+// ROBOT DRAWING (Quiz preview)
+// ============================================================
+function renderQuizRobot() {
+  qCtx.clearRect(0, 0, 340, 260);
+  qCtx.fillStyle = '#050510';
+  qCtx.fillRect(0, 0, 340, 260);
+  // Grid lines — single path for all lines
+  qCtx.strokeStyle = '#0a1a10';
+  qCtx.lineWidth = 1;
+  qCtx.beginPath();
+  for (let x = 0; x < 340; x += 20) { qCtx.moveTo(x,0); qCtx.lineTo(x,260); }
+  for (let y = 0; y < 260; y += 20) { qCtx.moveTo(0,y); qCtx.lineTo(340,y); }
+  qCtx.stroke();
+
+  drawRobot(qCtx, 170, 180, STATE.level, 1);
+}
+
+// ============================================================
+// drawRobot(ctx, cx, cy, level, direction)
+// direction: 1 = right, -1 = left
+// level 1-5 adds progressively more parts
+// cy = bottom of robot base
+// ============================================================
+function drawRobot(ctx, cx, cy, level, direction, actionOffset = 0, alpha = 1) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(cx, cy);
+  if (direction === -1) ctx.scale(-1, 1);
+
+  const R = '#8b4513'; // rust
+  const RD = '#5c2d0a'; // dark rust
+  const RL = '#a0522d'; // light rust
+  const GR = '#2d4a2d'; // dark green
+  const GL = '#3a6b3a'; // green
+  const SC = '#c8ffd4'; // screen green
+  const MT = '#4a4a5a'; // metal
+  const MTL = '#6a6a7a';// light metal
+  const BL = '#00aaff'; // blue
+  const YL = '#ffcc00'; // yellow
+  const CY = '#00ffcc'; // cyan
+
+  // ---- TRACKS (гусеницы) ----
+  ctx.fillStyle = RD;
+  ctx.fillRect(-40, -25, 80, 22); // track body
+  // Track segments
+  ctx.fillStyle = '#3a2010';
+  for (let i = -36; i < 40; i += 10) {
+    ctx.fillRect(i, -24, 8, 20);
+  }
+  // Wheels
+  ctx.fillStyle = MT;
+  [[-32,-14],[0,-14],[32,-14]].forEach(([wx,wy]) => {
+    ctx.beginPath(); ctx.arc(wx, wy, 10, 0, Math.PI*2); ctx.fill();
+  });
+  ctx.fillStyle = MTL;
+  [[-32,-14],[0,-14],[32,-14]].forEach(([wx,wy]) => {
+    ctx.beginPath(); ctx.arc(wx, wy, 5, 0, Math.PI*2); ctx.fill();
+  });
+
+  // ---- BODY ----
+  ctx.fillStyle = R;
+  ctx.fillRect(-28, -68, 56, 45);
+  // Body detail stripes
+  ctx.fillStyle = RD;
+  ctx.fillRect(-26, -56, 52, 4);
+  ctx.fillRect(-26, -44, 52, 4);
+  // Label plate
+  ctx.fillStyle = '#9a9a8a';
+  ctx.fillRect(-20, -64, 40, 22);
+  ctx.fillStyle = RD;
+  ctx.font = 'bold 6px Courier New';
+  ctx.fillText('ROBOTRON', -18, -55);
+  ctx.fillText('8-BIT', -10, -47);
+  // Bolts — single path
+  ctx.fillStyle = MTL;
+  ctx.beginPath();
+  [[-24,-67],[-24,-27],[24,-67],[24,-27]].forEach(([bx,by]) => {
+    ctx.moveTo(bx+3, by); ctx.arc(bx, by, 3, 0, Math.PI*2);
+  });
+  ctx.fill();
+
+  // ---- HEAD (monitor) ----
+  ctx.fillStyle = RL;
+  ctx.fillRect(-22, -102, 44, 36);
+  // Monitor screen (main)
+  ctx.fillStyle = '#001122';
+  ctx.fillRect(-16, -98, 28, 24);
+  // Screen glow (level dependent)
+  if (level >= 3) {
+    ctx.shadowColor = SC;
+    ctx.shadowBlur = 12 + level * 4;
+  }
+  ctx.fillStyle = level >= 4 ? '#aaffee' : (level >= 2 ? '#88ddcc' : '#3a8a5a');
+  ctx.fillRect(-14, -96, 24, 20);
+  ctx.shadowBlur = 0;
+  // Scan lines on screen — single path
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  for (let sl = 0; sl < 5; sl++) {
+    ctx.fillRect(-14, -96+sl*4, 24, 2);
+  }
+  // Second eye (level 2+)
+  if (level >= 2) {
+    ctx.fillStyle = RD;
+    ctx.fillRect(22, -98, 22, 22);
+    ctx.fillStyle = '#001122';
+    ctx.fillRect(24, -96, 16, 16);
+    ctx.fillStyle = level >= 4 ? '#88eeff' : '#2a7a8a';
+    ctx.fillRect(25, -95, 14, 14);
+    // Scan lines
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    for (let sl = 0; sl < 3; sl++) { ctx.fillRect(25, -95+sl*4, 14, 2); }
+  }
+  // Antennae — single path
+  ctx.strokeStyle = MTL; ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(-8,-102); ctx.lineTo(-16,-120);
+  ctx.moveTo(0,-102); ctx.lineTo(6,-124);
+  ctx.moveTo(10,-102); ctx.lineTo(20,-116);
+  ctx.stroke();
+
+  // Indicator lights
+  ctx.fillStyle = '#00ff44';
+  ctx.fillRect(-12,-72, 4, 4);
+  ctx.fillStyle = '#ff4400';
+  ctx.fillRect(-6,-72, 4, 4);
+
+  // ---- ARM (left side = punch arm) with actionOffset ----
+  // Left arm (weapon arm)
+  ctx.fillStyle = R;
+  ctx.fillRect(-44, -72, 18, 10);
+  ctx.fillRect(-54, -76, 14, 14);
+
+  if (level >= 2) {
+    // Level 2: Gun barrel
+    ctx.fillStyle = MT;
+    ctx.fillRect(-54 - actionOffset*12, -74, 18, 8);
+    ctx.fillStyle = RD;
+    ctx.fillRect(-72 - actionOffset*12, -73, 20, 6);
+  }
+  if (level >= 3) {
+    // Level 3: Double barrel
+    ctx.fillStyle = MT;
+    ctx.fillRect(-54 - actionOffset*14, -72, 22, 6);
+    ctx.fillRect(-54 - actionOffset*14, -80, 22, 6);
+    // Muzzle flash
+    if (actionOffset > 0.3) {
+      ctx.fillStyle = YL;
+      ctx.beginPath(); ctx.arc(-76 - actionOffset*14, -75, 6, 0, Math.PI*2); ctx.fill();
+    }
+  }
+
+  // Right arm
+  ctx.fillStyle = R;
+  ctx.fillRect(28, -72, 16, 10);
+  ctx.fillRect(40, -76, 14, 14);
+
+  if (level >= 2) {
+    // Level 2: Right cannon
+    ctx.fillStyle = MT;
+    ctx.fillRect(40 + actionOffset*10, -74, 18, 8);
+  }
+
+  // ---- LEVEL 3: Armor plates ----
+  if (level >= 3) {
+    ctx.fillStyle = MT;
+    ctx.fillRect(-32, -80, 12, 14);
+    ctx.fillRect(20, -80, 12, 14);
+    // Shoulder pads
+    ctx.fillStyle = MTL;
+    ctx.fillRect(-36, -90, 16, 10);
+    ctx.fillRect(20, -90, 16, 10);
+  }
+
+  // ---- LEVEL 4: Rocket launchers ----
+  if (level >= 4) {
+    // Left rocket pod
+    ctx.fillStyle = MT;
+    ctx.fillRect(-52, -100, 20, 28);
+    ctx.fillStyle = '#cc3300';
+    ctx.beginPath(); ctx.arc(-42, -104, 8, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = '#ff6600';
+    ctx.beginPath(); ctx.arc(-42, -104, 4, 0, Math.PI*2); ctx.fill();
+    // Right launcher
+    ctx.fillStyle = MT;
+    ctx.fillRect(32, -100, 20, 28);
+    // Dots (ammo indicators) — single path
+    ctx.fillStyle = '#ff4400';
+    ctx.beginPath();
+    [[36,-96],[40,-96],[36,-88],[40,-88]].forEach(([dx,dy]) => {
+      ctx.moveTo(dx+3,dy); ctx.arc(dx, dy, 3, 0, Math.PI*2);
+    });
+    ctx.fill();
+    // Glow on screen
+    ctx.shadowColor = '#00ffcc';
+    ctx.shadowBlur = 20;
+    ctx.fillStyle = '#aaffee';
+    ctx.fillRect(-14, -96, 24, 20);
+    ctx.shadowBlur = 0;
+  }
+
+  // ---- LEVEL 5: Laser cannons + satellite + energy shield ----
+  if (level >= 5) {
+    // Satellite dish on top
+    ctx.fillStyle = MT;
+    ctx.strokeStyle = MTL; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(-4, -130, 14, Math.PI, Math.PI*2); ctx.fill();
+    ctx.fillStyle = MTL;
+    ctx.fillRect(-2, -130, 4, 14);
+
+    // Right laser cannon
+    ctx.fillStyle = MT;
+    ctx.fillRect(44 + actionOffset*16, -76, 30, 10);
+    // Laser glow
+    if (actionOffset > 0) {
+      ctx.shadowColor = CY;
+      ctx.shadowBlur = 15;
+      ctx.fillStyle = CY;
+      ctx.fillRect(74 + actionOffset*16, -74, 16, 6);
+      ctx.shadowBlur = 0;
+    } else {
+      ctx.fillStyle = '#003344';
+      ctx.fillRect(62, -74, 14, 6);
+      ctx.fillStyle = '#005566';
+      ctx.fillRect(64, -72, 10, 4);
+    }
+
+    // Left big cannon
+    ctx.fillStyle = MT;
+    ctx.fillRect(-80 - actionOffset*16, -72, 30, 12);
+    ctx.fillStyle = '#001133';
+    ctx.fillRect(-80 - actionOffset*16, -70, 30, 8);
+
+    // Energy shield ring (partial arc)
+    ctx.strokeStyle = '#00ccff44';
+    ctx.lineWidth = 6;
+    ctx.shadowColor = '#00ccff';
+    ctx.shadowBlur = 20;
+    ctx.beginPath(); ctx.arc(0, -60, 75, -Math.PI*0.7, 0.1); ctx.stroke();
+    ctx.shadowBlur = 0; ctx.lineWidth = 1;
+
+    // Circuit patterns on body — single path
+    ctx.strokeStyle = '#00ff8844';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let ci = 0; ci < 3; ci++) {
+      ctx.moveTo(-20, -68+ci*8);
+      ctx.lineTo(-10, -68+ci*8);
+      ctx.lineTo(-10, -60+ci*8);
+    }
+    ctx.stroke();
+    ctx.strokeStyle = BL + '66';
+    ctx.beginPath(); ctx.rect(-26, -56, 52, 24); ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+// ============================================================
+// FIGHT PHASE
+// ============================================================
+const fightCanvas = document.getElementById('fight-canvas');
+const fCtx = fightCanvas.getContext('2d');
+const FW = 900, FH = 480;
+const GROUND_Y = 380;
+const GRAVITY = 0.6;
+const MOVE_SPEED = 3.5;
+const JUMP_VEL = -14;
+
+let sparks = [];
+let bolts = []; // electric projectiles
+let animFrame = null;
+let hostFightResult = null; // { winnerName, loserName, ts }
+
+// ---- Pre-render static arena background once ----
+const _bgCanvas = document.createElement('canvas');
+_bgCanvas.width = FW; _bgCanvas.height = FH;
+const _bgCtx = _bgCanvas.getContext('2d');
+(function buildArenaBackground() {
+  const ctx = _bgCtx;
+  ctx.fillStyle = '#05050f';
+  ctx.fillRect(0, 0, FW, FH);
+
+  // Sky gradient
+  const skyGrad = ctx.createLinearGradient(0, 0, 0, FH*0.6);
+  skyGrad.addColorStop(0, '#0a0520');
+  skyGrad.addColorStop(1, '#050510');
+  ctx.fillStyle = skyGrad;
+  ctx.fillRect(0, 0, FW, FH*0.7);
+
+  // City skyline with static windows (pre-randomized)
+  const buildings = [[0,200,60,280],[70,150,80,330],[160,100,100,380],[270,180,60,300],[340,130,90,350],[440,90,70,390],[520,160,80,320],[610,110,100,370],[720,140,80,340],[810,80,90,400]];
+  const windowColors = ['#ff006644','#00ccff44'];
+  const rng = (function lcg() { let s=42; return ()=>(s=Math.imul(1664525,s)+1013904223,((s>>>0)/2**32)); })();
+  buildings.forEach(([bx,by,bw,bh]) => {
+    ctx.fillStyle = '#0d0d25';
+    ctx.fillRect(bx, by, bw, bh);
+    for (let wr = by+10; wr < by+bh-10; wr += 20) {
+      for (let wc = bx+8; wc < bx+bw-8; wc += 14) {
+        if (rng() > 0.5) {
+          ctx.fillStyle = rng() > 0.5 ? windowColors[0] : windowColors[1];
+          ctx.fillRect(wc, wr, 8, 10);
+        }
+      }
+    }
+  });
+
+  // Neon lines
+  ctx.strokeStyle = '#00ff4422'; ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let nl = 0; nl < 8; nl++) {
+    ctx.moveTo(nl*120+20, 0); ctx.lineTo(nl*120+20, FH*0.7);
+  }
+  ctx.stroke();
+
+  // Ground
+  const gGrad = ctx.createLinearGradient(0, GROUND_Y, 0, FH);
+  gGrad.addColorStop(0, '#1a3a1a');
+  gGrad.addColorStop(0.3, '#0a200a');
+  gGrad.addColorStop(1, '#050505');
+  ctx.fillStyle = gGrad;
+  ctx.fillRect(0, GROUND_Y, FW, FH-GROUND_Y);
+
+  // Ground line
+  ctx.strokeStyle = '#00ff44'; ctx.lineWidth = 2;
+  ctx.shadowColor = '#00ff44'; ctx.shadowBlur = 8;
+  ctx.beginPath(); ctx.moveTo(0, GROUND_Y); ctx.lineTo(FW, GROUND_Y); ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  // Grid on ground — single path
+  ctx.strokeStyle = '#00ff4411'; ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let gx = 0; gx < FW; gx += 60) {
+    ctx.moveTo(gx, GROUND_Y); ctx.lineTo(gx+30, FH);
+  }
+  ctx.stroke();
+})();
+
+function initFightAsPlayer(data) {
+  // Subscribe to fight channel
+  sub('fight_state');
+  sub('fight_end');
+  sub('hit_event');
+
+  const slot = myFighterSlot; // 'p1' or 'p2'
+
+  // Init both fighters
+  fighters.p1 = {
+    id: data.p1.id, name: data.p1.name, level: data.p1.level,
+    x: 180, y: GROUND_Y, vy: 0,
+    hp: 100, maxHp: 100,
+    facing: 1, action: 'idle',
+    attackTimer: 0, hitCooldown: 0,
+    dead: false, deadAnim: 0,
+    actionOffset: 0, shootCooldown: 0,
+  };
+  fighters.p2 = {
+    id: data.p2.id, name: data.p2.name, level: data.p2.level,
+    x: 720, y: GROUND_Y, vy: 0,
+    hp: 100, maxHp: 100,
+    facing: -1, action: 'idle',
+    attackTimer: 0, hitCooldown: 0,
+    dead: false, deadAnim: 0,
+    actionOffset: 0, shootCooldown: 0,
+  };
+
+  myFighterSlot = slot;
+  fightActive = true;
+  fightEnded = false;
+
+  showScreen('screen-fight');
+  document.getElementById('mobile-controls').style.display = 'flex';
+  document.getElementById('spectator-bar').style.display = 'none';
+
+  // Enable/show shoot button if player earned it
+  const shootBtn = document.getElementById('ctrl-shoot');
+  if (STATE.canShoot) {
+    shootBtn.disabled = false;
+    if (STATE.shootJustUnlocked) {
+      STATE.shootJustUnlocked = false;
+      const badge = document.getElementById('shoot-unlock-badge');
+      badge.style.display = 'block';
+      setTimeout(() => { badge.style.display = 'none'; }, 2200);
+    }
+  }
+
+  setupFightControls();
+  startFightLoop();
+}
+
+// ---- Spectator mode (host) ----
+function initFightAsSpectator(data) {
+  fighters.p1 = {
+    id: data.p1.id, name: data.p1.name, level: data.p1.level,
+    x: 180, y: GROUND_Y, vy: 0,
+    hp: 100, maxHp: 100,
+    facing: 1, action: 'idle',
+    attackTimer: 0, hitCooldown: 0,
+    dead: false, deadAnim: 0,
+    actionOffset: 0,
+  };
+  fighters.p2 = {
+    id: data.p2.id, name: data.p2.name, level: data.p2.level,
+    x: 720, y: GROUND_Y, vy: 0,
+    hp: 100, maxHp: 100,
+    facing: -1, action: 'idle',
+    attackTimer: 0, hitCooldown: 0,
+    dead: false, deadAnim: 0,
+    actionOffset: 0,
+  };
+
+  myFighterSlot = null; // наблюдатель не управляет
+  fightActive = true;
+  fightEnded = false;
+
+  showScreen('screen-fight');
+  // Скрыть кнопки управления, показать зрительскую панель
+  document.getElementById('mobile-controls').style.display = 'none';
+  const bar = document.getElementById('spectator-bar');
+  bar.style.display = 'flex';
+  bar.querySelector('#spec-p1-name').textContent = data.p1.name;
+  bar.querySelector('#spec-p2-name').textContent = data.p2.name;
+
+  // Кнопка "Назад" для хоста-наблюдателя
+  const btnSpecBack = document.getElementById('btn-spectator-back');
+  if (btnSpecBack) {
+    // Удаляем старый обработчик, заменяя элемент клоном (чтобы не дублировать)
+    const newBtn = btnSpecBack.cloneNode(true);
+    btnSpecBack.parentNode.replaceChild(newBtn, btnSpecBack);
+    newBtn.addEventListener('click', () => {
+      fightActive = false;
+      cancelAnimationFrame(animFrame);
+      hostFightResult = null;
+      fighters.p1 = null;
+      fighters.p2 = null;
+      sparks = [];
+      showScreen('screen-host');
+    });
+  }
+
+  startSpectatorLoop();
+}
+
+function startSpectatorLoop() {
+  function loop() {
+    if (!fightActive) return;
+    animFrame = requestAnimationFrame(loop);
+    updateSparks();
+    updateBolts();
+    renderFight();
+    // Плавная интерполяция deadAnim
+    if (fighters.p1 && fighters.p1.dead) fighters.p1.deadAnim = (fighters.p1.deadAnim||0) + 1;
+    if (fighters.p2 && fighters.p2.dead) fighters.p2.deadAnim = (fighters.p2.deadAnim||0) + 1;
+  }
+  animFrame = requestAnimationFrame(loop);
+}
+
+function endFightSpectator(winnerName, loserName) {
+  // Рисуем победный баннер прямо поверх canvas, затем авто-возврат в лобби
+  hostFightResult = { winnerName, loserName, ts: performance.now() };
+
+  setTimeout(() => {
+    fightActive = false;
+    cancelAnimationFrame(animFrame);
+    hostFightResult = null;
+    fighters.p1 = null;
+    fighters.p2 = null;
+    sparks = [];
+    bolts = [];
+    // Прямо возвращаем хоста в экран выбора — без оверлея
+    showScreen('screen-host');
+  }, 3000);
+}
+
+// Input state
+const keys = {};
+function setupFightControls() {
+  // ---- Keyboard ----
+  document.addEventListener('keydown', e => {
+    keys[e.code] = true;
+    if (e.code === 'ArrowLeft')  keys['KeyA'] = true;
+    if (e.code === 'ArrowRight') keys['KeyD'] = true;
+    if (['ArrowLeft','ArrowRight','ArrowUp','Space'].includes(e.code)) e.preventDefault();
+    // F key = shoot
+    if (e.code === 'KeyF') { keys['Shoot'] = true; e.preventDefault(); }
+  });
+  document.addEventListener('keyup', e => {
+    keys[e.code] = false;
+    if (e.code === 'ArrowLeft')  keys['KeyA'] = false;
+    if (e.code === 'ArrowRight') keys['KeyD'] = false;
+    if (e.code === 'KeyF') keys['Shoot'] = false;
+  });
+
+  // ---- Helper: bind a button to a key code (touch + mouse) ----
+  function bindBtn(id, code) {
+    const btn = document.getElementById(id);
+    if (!btn) return;
+
+    const press = (e) => {
+      e.preventDefault();
+      keys[code] = true;
+      btn.classList.add('pressed');
+    };
+    const release = (e) => {
+      e.preventDefault();
+      keys[code] = false;
+      btn.classList.remove('pressed');
+    };
+
+    btn.addEventListener('touchstart',  press,   { passive: false });
+    btn.addEventListener('touchend',    release, { passive: false });
+    btn.addEventListener('touchcancel', release, { passive: false });
+    btn.addEventListener('mousedown',   press);
+    btn.addEventListener('mouseup',     release);
+    btn.addEventListener('mouseleave',  release);
+  }
+
+  // Arrow left → ArrowLeft + KeyA (both work)
+  bindBtn('ctrl-left',   'ArrowLeft');
+  bindBtn('ctrl-right',  'ArrowRight');
+  bindBtn('ctrl-attack', 'Space');
+  bindBtn('ctrl-shoot',  'Shoot');
+
+
+  document.getElementById('btn-back-lobby').addEventListener('click', () => {
+    returnToLobby();
+  });
+
+  document.getElementById('btn-gameover-lobby').addEventListener('click', () => {
+    returnToLobby();
+  });
+
+  // Spectator "Назад" button — host returns to player list
+  const btnSpecBack = document.getElementById('btn-spectator-back');
+  if (btnSpecBack) {
+    btnSpecBack.addEventListener('click', () => {
+      fightActive = false;
+      cancelAnimationFrame(animFrame);
+      hostFightResult = null;
+      fighters.p1 = null;
+      fighters.p2 = null;
+      sparks = [];
+      showScreen('screen-host');
+    });
+  }
+}
+
+function startFightLoop() {
+  let lastPub = 0;
+  let attackPressed = false;
+  let shootPressed = false;
+
+  function loop(ts) {
+    if (!fightActive) return;
+    animFrame = requestAnimationFrame(loop);
+
+    const me = fighters[myFighterSlot];
+    const enemy = fighters[myFighterSlot === 'p1' ? 'p2' : 'p1'];
+    if (!me || !enemy) return;
+
+    if (!me.dead) {
+      // Movement
+      if (keys['KeyA'] || keys['ArrowLeft']) { me.x -= MOVE_SPEED; me.facing = -1; me.action = 'walk'; }
+      else if (keys['KeyD'] || keys['ArrowRight']) { me.x += MOVE_SPEED; me.facing = 1; me.action = 'walk'; }
+      else me.action = 'idle';
+
+      // Jump
+      if ((keys['KeyW'] || keys['ArrowUp']) && me.y >= GROUND_Y) {
+        me.vy = JUMP_VEL;
+      }
+
+      // Gravity
+      me.vy += GRAVITY;
+      me.y += me.vy;
+      if (me.y >= GROUND_Y) { me.y = GROUND_Y; me.vy = 0; }
+
+      // Bounds
+      me.x = Math.max(40, Math.min(FW-40, me.x));
+
+      // Attack
+      if (keys['Space'] && !attackPressed && me.attackTimer <= 0) {
+        attackPressed = true;
+        me.action = 'attack';
+        me.attackTimer = 35;
+
+        // Check hit range
+        const dist = Math.abs(me.x - enemy.x);
+        const attackRange = 80 + me.level * 10;
+        if (dist < attackRange && !enemy.dead && enemy.hitCooldown <= 0) {
+          const dmg = 8 + me.level * 5;
+          // Knockback визуально (локально)
+          enemy.x += (enemy.x > me.x ? 1 : -1) * 30;
+          enemy.hitCooldown = 20; // локально чтобы не спамить
+          spawnSparks(enemy.x, enemy.y - 60);
+
+          // Отправляем событие удара — противник сам применит урон и решит исход
+          pub('hit_event', {
+            targetId: enemy.id,
+            attackerId: me.id,
+            attackerName: me.name,
+            dmg: dmg,
+            hitCooldown: 20,
+          });
+        }
+      }
+      if (!keys['Space']) attackPressed = false;
+
+      // ---- SHOOT (electric bolt) ----
+      if (STATE.canShoot && keys['Shoot'] && !shootPressed && me.shootCooldown <= 0) {
+        shootPressed = true;
+        me.shootCooldown = 55; // ~1 shot per second
+        // Spawn bolt flying toward enemy
+        const dir = me.facing;
+        bolts.push({
+          x: me.x + dir * 40,
+          y: me.y - 68,
+          vx: dir * 11,
+          owner: myFighterSlot,
+          ownerId: me.id,
+          life: 90,
+          phase: 0, // for zigzag animation
+        });
+      }
+      if (!keys['Shoot']) shootPressed = false;
+
+      // Bolt cooldown
+      if (me.shootCooldown > 0) me.shootCooldown--;
+
+      // Update bolts (local player updates and checks hit)
+      for (let i = bolts.length - 1; i >= 0; i--) {
+        const b = bolts[i];
+        if (b.owner !== myFighterSlot) { b.x += b.vx; b.y += Math.sin(b.phase)*2; b.phase += 0.8; b.life--; if(b.life<=0) bolts.splice(i,1); continue; }
+        b.x += b.vx;
+        b.phase += 0.8;
+        b.life--;
+        if (b.life <= 0 || b.x < 0 || b.x > FW) { bolts.splice(i, 1); continue; }
+        // Check hit on enemy
+        if (!enemy.dead && enemy.hitCooldown <= 0) {
+          const bDist = Math.abs(b.x - enemy.x);
+          const bVertDist = Math.abs(b.y - (enemy.y - 65));
+          if (bDist < 36 && bVertDist < 50) {
+            const dmg = 12 + me.level * 4;
+            enemy.hitCooldown = 18; // локально чтобы не спамить
+            spawnSparks(enemy.x, enemy.y - 60);
+            spawnBoltImpact(enemy.x, enemy.y - 65);
+            bolts.splice(i, 1);
+
+            // Отправляем событие удара — противник сам применит урон
+            pub('hit_event', {
+              targetId: enemy.id,
+              attackerId: me.id,
+              attackerName: me.name,
+              dmg: dmg,
+              hitCooldown: 18,
+            });
+            continue;
+          }
+        }
+      }
+
+      // Timers
+      if (me.attackTimer > 0) me.attackTimer--;
+      if (me.hitCooldown > 0) me.hitCooldown--;
+
+      // Action offset for weapon animation
+      me.actionOffset = me.action === 'attack' && me.attackTimer > 15 ? (35 - me.attackTimer) / 20 : 0;
+
+      // Publish state — каждые 16ms (~60fps) для минимальной задержки у наблюдателя
+      if (ts - lastPub > 16) {
+        lastPub = ts;
+        pub('fight_state', {
+          slot: myFighterSlot,
+          id: me.id, x: me.x, y: me.y, hp: me.hp,
+          facing: me.facing, action: me.action,
+          dead: me.dead, sparks: false,
+        });
+      }
+    } else {
+      me.deadAnim++;
+    }
+
+    // Enemy dead anim
+    if (enemy.dead) enemy.deadAnim = (enemy.deadAnim || 0) + 1;
+    // Enemy hit cooldown
+    if (enemy.hitCooldown > 0) enemy.hitCooldown--;
+
+    // Sparks
+    updateSparks();
+    updateBolts();
+
+    // Render
+    renderFight();
+  }
+
+  animFrame = requestAnimationFrame(loop);
+}
+
+// ---- Sparks ----
+function spawnSparks(x, y) {
+  for (let i = 0; i < 14; i++) {
+    sparks.push({
+      x, y,
+      vx: (Math.random()-0.5) * 8,
+      vy: (Math.random()-1) * 7,
+      life: 30 + Math.random()*20,
+      maxLife: 50,
+      color: Math.random() > 0.5 ? '#ffcc00' : '#ff6600',
+    });
+  }
+}
+
+function spawnBoltImpact(x, y) {
+  for (let i = 0; i < 20; i++) {
+    sparks.push({
+      x, y,
+      vx: (Math.random()-0.5) * 12,
+      vy: (Math.random()-0.5) * 10,
+      life: 25 + Math.random()*20,
+      maxLife: 45,
+      color: Math.random() > 0.4 ? '#00c4ff' : (Math.random() > 0.5 ? '#ffffff' : '#aaddff'),
+    });
+  }
+}
+
+// Draw a lightning bolt projectile
+function drawBolt(ctx, b) {
+  ctx.save();
+  const len = 36;
+  const dir = b.vx > 0 ? 1 : -1;
+  const phase = b.phase;
+
+  // Outer glow
+  ctx.strokeStyle = '#00c4ff44';
+  ctx.lineWidth = 10;
+  ctx.shadowColor = '#00c4ff';
+  ctx.shadowBlur = 18;
+  ctx.beginPath();
+  ctx.moveTo(b.x - dir * len * 0.5, b.y);
+  ctx.lineTo(b.x + dir * len * 0.5, b.y);
+  ctx.stroke();
+
+  // Core zigzag lightning
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 2;
+  ctx.shadowColor = '#00eeff';
+  ctx.shadowBlur = 12;
+  ctx.beginPath();
+  const segs = 6;
+  const segLen = len / segs;
+  let cx = b.x - dir * len * 0.5;
+  ctx.moveTo(cx, b.y);
+  for (let s = 0; s < segs; s++) {
+    cx += dir * segLen;
+    const yOff = (Math.sin(phase + s * 1.3) * 6);
+    ctx.lineTo(cx, b.y + yOff);
+  }
+  ctx.stroke();
+
+  // Inner bright core
+  ctx.strokeStyle = '#aaffff';
+  ctx.lineWidth = 1;
+  ctx.shadowBlur = 4;
+  ctx.beginPath();
+  cx = b.x - dir * len * 0.5;
+  ctx.moveTo(cx, b.y);
+  for (let s = 0; s < segs; s++) {
+    cx += dir * segLen;
+    const yOff = (Math.sin(phase + s * 1.3) * 6);
+    ctx.lineTo(cx, b.y + yOff);
+  }
+  ctx.stroke();
+
+  // Trailing electric arcs
+  for (let a = 0; a < 3; a++) {
+    const ax = b.x + (Math.random()-0.5)*20 - dir*10;
+    const ay = b.y + (Math.random()-0.5)*16;
+    ctx.strokeStyle = `rgba(0,180,255,${0.3 + Math.random()*0.4})`;
+    ctx.lineWidth = 1;
+    ctx.shadowBlur = 6;
+    ctx.beginPath();
+    ctx.moveTo(b.x, b.y);
+    ctx.lineTo(ax, ay);
+    ctx.stroke();
+  }
+
+  ctx.shadowBlur = 0;
+  ctx.restore();
+}
+
+function updateSparks() {
+  for (let i = sparks.length - 1; i >= 0; i--) {
+    const s = sparks[i];
+    s.x += s.vx; s.y += s.vy; s.vy += 0.4;
+    s.life--;
+    if (s.life <= 0) sparks.splice(i, 1);
+  }
+}
+
+function updateBolts() {
+  for (let i = bolts.length - 1; i >= 0; i--) {
+    const b = bolts[i];
+    b.x += b.vx;
+    b.phase += 0.8;
+    b.life--;
+    if (b.life <= 0 || b.x < 0 || b.x > FW) bolts.splice(i, 1);
+  }
+}
+
+// ---- Render Fight ----
+function renderFight() {
+  // Blit pre-rendered static background
+  fCtx.drawImage(_bgCanvas, 0, 0);
+
+  // Draw fighters
+  const p1 = fighters.p1;
+  const p2 = fighters.p2;
+
+  if (p1) {
+    let ao1 = p1.actionOffset || 0;
+    let a1 = p1.dead ? Math.min(1, (p1.deadAnim||0)/60) : 1;
+    if (p1.dead) {
+      // Crumbling: shift parts
+      fCtx.save();
+      fCtx.translate(p1.x, p1.y);
+      const d = p1.deadAnim || 0;
+      // Draw scattered pieces
+      drawRobotPiece(fCtx, -30+d*0.5, -80-d*0.3, d*3, p1.level, '#cc3300');
+      drawRobotPiece(fCtx, 20+d*0.8, -40-d*0.5, -d*4, p1.level, '#883300');
+      drawRobotPiece(fCtx, -10, -d*0.8, d*2, p1.level, '#552200');
+      fCtx.restore();
+    } else {
+      drawRobot(fCtx, p1.x, p1.y, p1.level, p1.facing, ao1);
+    }
+  }
+
+  if (p2) {
+    let ao2 = p2.actionOffset || 0;
+    if (p2.dead) {
+      fCtx.save();
+      fCtx.translate(p2.x, p2.y);
+      const d = p2.deadAnim || 0;
+      drawRobotPiece(fCtx, 30+d*0.5, -80-d*0.3, -d*3, p2.level, '#cc3300');
+      drawRobotPiece(fCtx, -20+d*0.8, -40-d*0.5, d*4, p2.level, '#883300');
+      drawRobotPiece(fCtx, 10, -d*0.8, -d*2, p2.level, '#552200');
+      fCtx.restore();
+    } else {
+      drawRobot(fCtx, p2.x, p2.y, p2.level, p2.facing, ao2);
+    }
+  }
+
+  // Sparks
+  sparks.forEach(s => {
+    fCtx.fillStyle = s.color;
+    const sz = Math.max(1, s.life/s.maxLife * 5);
+    fCtx.fillRect(s.x - sz/2, s.y - sz/2, sz, sz);
+  });
+
+  // Electric bolts
+  bolts.forEach(b => drawBolt(fCtx, b));
+
+  // HUD
+  renderHUD();
+}
+
+function drawRobotPiece(ctx, ox, oy, rot, level, color) {
+  ctx.save();
+  ctx.translate(ox, oy);
+  ctx.rotate(rot * Math.PI/180);
+  ctx.fillStyle = color;
+  ctx.fillRect(-15, -15, 30, 30);
+  ctx.fillStyle = '#333';
+  ctx.fillRect(-10, -10, 20, 20);
+  ctx.restore();
+}
+
+function renderHUD() {
+  const p1 = fighters.p1;
+  const p2 = fighters.p2;
+  if (!p1 || !p2) return;
+
+  // P1 HP bar
+  fCtx.fillStyle = '#111';
+  fCtx.fillRect(20, 16, 300, 18);
+  fCtx.fillStyle = p1.hp > 50 ? '#00ff44' : (p1.hp > 25 ? '#ffcc00' : '#ff2244');
+  fCtx.shadowColor = fCtx.fillStyle; fCtx.shadowBlur = 8;
+  fCtx.fillRect(20, 16, 300 * (p1.hp/p1.maxHp), 18);
+  fCtx.shadowBlur = 0;
+  fCtx.strokeStyle = '#00ff44'; fCtx.lineWidth = 1;
+  fCtx.strokeRect(20, 16, 300, 18);
+
+  fCtx.fillStyle = '#c8ffd4'; fCtx.font = 'bold 13px Courier New';
+  fCtx.fillText(`${p1.name} · LVL${p1.level}`, 22, 52);
+  fCtx.fillStyle = '#00ff44'; fCtx.font = '11px Courier New';
+  fCtx.fillText(`HP: ${p1.hp}`, 22, 68);
+
+  // P2 HP bar (right side)
+  fCtx.fillStyle = '#111';
+  fCtx.fillRect(FW-320, 16, 300, 18);
+  const hp2w = 300 * (p2.hp/p2.maxHp);
+  fCtx.fillStyle = p2.hp > 50 ? '#00aaff' : (p2.hp > 25 ? '#ffcc00' : '#ff2244');
+  fCtx.shadowColor = fCtx.fillStyle; fCtx.shadowBlur = 8;
+  fCtx.fillRect(FW-320 + (300-hp2w), 16, hp2w, 18);
+  fCtx.shadowBlur = 0;
+  fCtx.strokeStyle = '#00aaff'; fCtx.lineWidth = 1;
+  fCtx.strokeRect(FW-320, 16, 300, 18);
+
+  fCtx.fillStyle = '#c8ffd4'; fCtx.font = 'bold 13px Courier New';
+  fCtx.textAlign = 'right';
+  fCtx.fillText(`LVL${p2.level} · ${p2.name}`, FW-22, 52);
+  fCtx.fillStyle = '#00aaff'; fCtx.font = '11px Courier New';
+  fCtx.fillText(`HP: ${p2.hp}`, FW-22, 68);
+  fCtx.textAlign = 'left';
+
+  // VS
+  fCtx.fillStyle = '#ffcc00'; fCtx.font = 'bold 20px Courier New';
+  fCtx.textAlign = 'center';
+  fCtx.shadowColor = '#ffcc00'; fCtx.shadowBlur = 12;
+  fCtx.fillText('VS', FW/2, 32);
+  fCtx.shadowBlur = 0;
+  fCtx.textAlign = 'left';
+
+  // Spectator watermark
+  if (STATE.role === 'host') {
+    fCtx.save();
+    fCtx.globalAlpha = 0.35;
+    fCtx.fillStyle = '#00c4ff';
+    fCtx.font = 'bold 11px Courier New';
+    fCtx.textAlign = 'center';
+    fCtx.letterSpacing = '4px';
+    fCtx.fillText('👁 БАҚЫЛАУШЫ РЕЖИМІ', FW/2, FH - 12);
+    fCtx.textAlign = 'left';
+    fCtx.restore();
+  }
+
+  // Победный баннер поверх арены (для хоста-наблюдателя)
+  if (hostFightResult) {
+    const elapsed = performance.now() - hostFightResult.ts;
+    const fade = Math.min(1, elapsed / 300); // быстрое появление
+    const countdown = Math.max(0, 3 - elapsed / 1000);
+
+    fCtx.save();
+    fCtx.globalAlpha = fade * 0.82;
+    fCtx.fillStyle = '#000';
+    fCtx.fillRect(0, FH/2 - 70, FW, 140);
+    fCtx.globalAlpha = fade;
+
+    // Победитель
+    fCtx.textAlign = 'center';
+    fCtx.shadowColor = '#00ff88'; fCtx.shadowBlur = 30;
+    fCtx.fillStyle = '#00ff88';
+    fCtx.font = 'bold 36px Courier New';
+    fCtx.fillText(`🏆 ${hostFightResult.winnerName} ЖЕҢДІ!`, FW/2, FH/2 - 14);
+    fCtx.shadowBlur = 0;
+
+    // Счётчик авто-возврата
+    fCtx.fillStyle = '#4a7a5a';
+    fCtx.font = '13px Courier New';
+    fCtx.fillText(`Лоббиге оралу: ${countdown.toFixed(1)}с...`, FW/2, FH/2 + 24);
+
+    fCtx.textAlign = 'left';
+    fCtx.restore();
+  }
+}
+
+function returnToLobby() {
+  // Скрываем все экраны боя и оверлеи
+  document.getElementById('fight-result').classList.remove('show');
+  document.getElementById('screen-gameover').classList.remove('active');
+  // Возвращаем игрока в экран квиза (зал ожидания)
+  showScreen('screen-quiz');
+  // Сбрасываем состояние боя
+  fightEnded = false;
+  myFighterSlot = null;
+}
+
+function startCountdown(elementId, seconds, onDone) {
+  const el = document.getElementById(elementId);
+  let remaining = seconds;
+  if (el) el.textContent = `Лоббиге оралу: ${remaining}с...`;
+  const interval = setInterval(() => {
+    remaining--;
+    if (el) el.textContent = `Лоббиге оралу: ${remaining}с...`;
+    if (remaining <= 0) {
+      clearInterval(interval);
+      onDone();
+    }
+  }, 1000);
+  return interval;
+}
+
+function endFight(won, winnerName) {
+  fightActive = false;
+  cancelAnimationFrame(animFrame);
+  fighters.p1 = null;
+  fighters.p2 = null;
+  sparks = [];
+  bolts = [];
+
+  if (won) {
+    const overlay = document.getElementById('fight-result');
+    const txt = document.getElementById('fight-result-text');
+    overlay.classList.add('show');
+    txt.textContent = `🏆 ${winnerName} ЖЕҢДІ!`;
+    txt.className = 'win';
+    // Авто-возврат через 4 секунды
+    startCountdown('fight-result-countdown', 4, returnToLobby);
+  } else {
+    const goTitle = document.getElementById('gameover-title');
+    if (goTitle) goTitle.textContent = '💀 ЖЕҢІЛДІҢІЗ';
+    const goSub = document.getElementById('gameover-sub');
+    if (goSub && winnerName) goSub.textContent = `🏆 ${winnerName} ЖЕҢДІ`;
+    document.getElementById('screen-gameover').classList.add('active');
+    // Авто-возврат через 4 секунды
+    startCountdown('gameover-countdown', 4, returnToLobby);
+  }
+}
+
+// ============================================================
+// LOBBY BUTTONS
+// ============================================================
+document.getElementById('btn-host').addEventListener('click', () => {
+  showScreen('screen-host');
+  initHost();
+});
+
+document.getElementById('btn-player').addEventListener('click', () => {
+  showScreen('screen-join');
+});
+
+// ============================================================
+// QUIZ CANVAS animation loop (idle) — only render when quiz screen active
+// ============================================================
+let quizFrame = 0;
+const _screenQuiz = document.getElementById('screen-quiz');
+function quizIdle() {
+  quizFrame++;
+  if (_screenQuiz.classList.contains('active')) {
+    renderQuizRobot();
+  }
+  setTimeout(quizIdle, 500);
+}
+quizIdle();
+
+// ============================================================
+// INITIAL: resize fight canvas responsively
+// ============================================================
+function resizeFightCanvas() {
+  const fc = document.getElementById('fight-canvas');
+  const maxW = Math.min(window.innerWidth - 24, 900);
+  fc.style.width = maxW + 'px';
+  fc.style.height = (maxW * FH / FW) + 'px';
+}
+window.addEventListener('resize', resizeFightCanvas);
+resizeFightCanvas();
+</script>
+</body>
+</html>
